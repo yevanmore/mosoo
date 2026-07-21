@@ -69,6 +69,16 @@ describe("agent session pending sends", () => {
     expect(prunePendingSends(pending, messages, 2_000)).toBe(pending);
   });
 
+  test("prunes when a new matching echo follows a same-content baseline message", () => {
+    const pending = [pendingSend({ baselineUserMessageIds: ["msg_old"], text: "hello" })];
+    const messages = [
+      message({ content: "hello", id: "msg_old", role: "user" }),
+      message({ content: "hello", id: "msg_new", role: "user" }),
+    ];
+
+    expect(prunePendingSends(pending, messages, 2_000)).toHaveLength(0);
+  });
+
   test("ignores assistant messages with matching content", () => {
     const pending = [pendingSend({ text: "hello" })];
     const messages = [message({ content: "hello", id: "msg_new", role: "assistant" })];

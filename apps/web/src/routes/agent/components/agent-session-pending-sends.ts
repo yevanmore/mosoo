@@ -44,12 +44,45 @@ export function mergePendingSendMessages(
   return [...messages, ...pendingMessages];
 }
 
-function isEchoOfPendingSend(message: SessionViewMessage, pending: PendingSend): boolean {
-  return (
-    message.role === "user" &&
-    !pending.baselineUserMessageIds.includes(message.id) &&
-    message.content.trim() === pending.text.trim()
-  );
+function indexUserMessageIdsByContent(
+  messages: readonly SessionViewMessage[],
+): Map<string, string[]> {
+  const userMessageIdsByContent = new Map<string, string[]>();
+
+  for (const message of messages) {
+    if (message.role !== "user") {
+      continue;
+    }
+
+    const content = message.content.trim();
+    const messageIds = userMessageIdsByContent.get(content);
+
+    if (messageIds) {
+      messageIds.push(message.id);
+    } else {
+      userMessageIdsByContent.set(content, [message.id]);
+    }
+  }
+
+  return userMessageIdsByContent;
+}
+
+function isEchoedPendingSend(
+  pending: PendingSend,
+  userMessageIdsByContent: ReadonlyMap<string, readonly string[]>,
+): boolean {
+  const messageIds = userMessageIdsByContent.get(pending.text.trim());
+
+  if (!messageIds) {
+    return false;
+  }
+
+  if (pending.baselineUserMessageIds.length === 0) {
+    return true;
+  }
+
+  const baselineUserMessageIds = new Set(pending.baselineUserMessageIds);
+  return messageIds.some((messageId) => !baselineUserMessageIds.has(messageId));
 }
 
 export function prunePendingSends(
@@ -61,10 +94,11 @@ export function prunePendingSends(
     return pendingSends;
   }
 
+  const userMessageIdsByContent = indexUserMessageIdsByContent(messages);
   const remaining = pendingSends.filter(
     (pending) =>
       nowMs - pending.createdAtMs < PENDING_SEND_TTL_MS &&
-      !messages.some((message) => isEchoOfPendingSend(message, pending)),
+      !isEchoedPendingSend(pending, userMessageIdsByContent),
   );
 
   // Identity preservation is load-bearing: the model prunes inside a state
